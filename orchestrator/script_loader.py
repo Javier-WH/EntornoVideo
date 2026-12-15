@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import json
 import re
 import unicodedata
@@ -27,14 +28,20 @@ class Scene:
     type: str
     narration: str
     visual_prompt: str = ""
+    negative_prompt: str = ""
     voice: str | None = None
     instruct: str | None = None
     language: str | None = None
     seed: int | None = None
     duration_hint: float | None = None
+    pause_after_sec: float = 0.0
     map_spec: dict[str, Any] | None = None
     image_path: str | None = None
     focus: tuple[float, float] = (0.5, 0.5)
+    camera: dict[str, Any] = field(default_factory=dict)
+    visual_style: dict[str, Any] = field(default_factory=dict)
+    sfx_enabled: bool = True
+    sfx: list[dict[str, Any]] = field(default_factory=list)
     raw: dict[str, Any] = field(default_factory=dict)
 
 
@@ -44,6 +51,8 @@ class ShortSpec:
     slug: str
     scene_indices: list[int]
     order: int = 1
+    resolution: list[int] | None = None
+    crop_strategy: str | None = None
 
 
 @dataclass
@@ -54,6 +63,9 @@ class DocumentaryScript:
     scenes: list[Scene]
     shorts: list[ShortSpec]
     raw: dict[str, Any]
+    resolution: list[int] | None = None
+    fps: int | None = None
+    defaults: dict[str, Any] = field(default_factory=dict)
 
 
 def _first(data: dict[str, Any], keys: list[str], default: Any = None) -> Any:
@@ -61,6 +73,16 @@ def _first(data: dict[str, Any], keys: list[str], default: Any = None) -> Any:
         if key in data and data[key] not in (None, ""):
             return data[key]
     return default
+
+
+def _deep_merge(base: dict[str, Any] | None, override: dict[str, Any] | None) -> dict[str, Any]:
+    result = copy.deepcopy(base or {})
+    for key, value in (override or {}).items():
+        if isinstance(value, dict) and isinstance(result.get(key), dict):
+            result[key] = _deep_merge(result[key], value)
+        else:
+            result[key] = copy.deepcopy(value)
+    return result
 
 
 def _split_narrative(text: str) -> list[str]:
@@ -97,6 +119,9 @@ def _scene_index(value: Any, scenes_by_id: dict[str, int]) -> int:
             return _scene_index(int(stripped), scenes_by_id)
         if stripped in scenes_by_id:
             return scenes_by_id[stripped]
+        normalized = slugify(stripped)
+        if normalized in scenes_by_id:
+            return scenes_by_id[normalized]
     raise ScriptFormatError(f"Referencia de escena no reconocida en short: {value!r}")
 
 
@@ -121,13 +146,20 @@ def _as_ref_list(value: Any) -> list[Any]:
     return [value]
 
 
+def _resolution(value: Any) -> list[int] | None:
+    if not isinstance(value, (list, tuple)) or len(value) != 2:
+        return None
+    return [int(value[0]), int(value[1])]
+
+
 def _extract_top_level_shorts(data: dict[str, Any], scenes_by_id: dict[str, int]) -> list[ShortSpec]:
     result: list[ShortSpec] = []
     for position, item in enumerate(data.get("shorts") or [], start=1):
         if not isinstance(item, dict):
             raise ScriptFormatError(f"Cada entrada de shorts debe ser un objeto; recibido: {item!r}")
         title = str(item.get("title") or item.get("name") or f"Short {position}")
-        slug = slugify(str(item.get("slug") or title), fallback=f"short-{position}")
+        slug_source = item.get("slug") or item.get("short_id") or item.get("id") or title
+        slug = slugify(str(slug_source), fallback=f"short-{position}")
         order = int(item.get("order") or position)
         refs: list[Any] = []
         refs.extend(_as_ref_list(item.get("scenes")))
@@ -143,13 +175,20 @@ def _extract_top_level_shorts(data: dict[str, Any], scenes_by_id: dict[str, int]
         indices = [_scene_index(ref, scenes_by_id) for ref in refs]
         if not indices:
             raise ScriptFormatError(f"El short {slug!r} no contiene escenas")
-        result.append(ShortSpec(title=title, slug=slug, scene_indices=indices, order=order))
+        result.append(ShortSpec(
+            title=title,
+            slug=slug,
+            scene_indices=indices,
+            order=order,
+            resolution=_resolution(item.get("resolution")),
+            crop_strategy=item.get("crop_strategy") or item.get("framing_strategy"),
+        ))
     return result
 
 
 def _scene_mark_entries(scene: Scene) -> list[dict[str, Any]]:
     entries: list[dict[str, Any]] = []
-    for field_name in ("short", "shorts"):
+    for field_name in ("short", "shorts", "short_tags"):
         mark = scene.raw.get(field_name)
         if mark in (None, False, ""):
             continue
@@ -158,7 +197,7 @@ def _scene_mark_entries(scene: Scene) -> list[dict[str, Any]]:
             if item is True:
                 entries.append({"slug": "short-automatico", "title": "Short automático"})
             elif isinstance(item, str):
-                entries.append({"slug": item, "title": item.replace("-", " ").title()})
+                entries.append({"slug": item, "title": item.replace("-", " ").replace("_", " ").title()})
             elif isinstance(item, dict):
                 if item.get("include", True):
                     entries.append(item)
@@ -172,7 +211,7 @@ def _merge_scene_short_marks(shorts: list[ShortSpec], scenes: list[Scene]) -> li
     next_order = max([item.order for item in shorts], default=0) + 1
     for scene in scenes:
         for entry in _scene_mark_entries(scene):
-            slug = slugify(str(entry.get("slug") or entry.get("title") or "short-automatico"))
+            slug = slugify(str(entry.get("slug") or entry.get("short_id") or entry.get("title") or "short-automatico"))
             title = str(entry.get("title") or slug.replace("-", " ").title())
             if slug not in by_slug:
                 order = int(entry.get("order") or next_order)
@@ -186,46 +225,131 @@ def _merge_scene_short_marks(shorts: list[ShortSpec], scenes: list[Scene]) -> li
     return sorted(shorts, key=lambda item: (item.order, item.slug))
 
 
-def _normalize_scene(data: dict[str, Any], index: int) -> Scene:
+def _compose_instruct(base: str, audio: dict[str, Any]) -> str:
+    instruct = str(base or "").strip()
+    additions: list[str] = []
+    lower = instruct.lower()
+    tone = audio.get("tone")
+    if tone and str(tone).replace("_", " ").lower() not in lower:
+        additions.append(f"Tono {str(tone).replace('_', ' ')}")
+    speed = audio.get("speed")
+    if speed not in (None, "") and "velocidad" not in lower:
+        additions.append(f"Velocidad aproximada {float(speed):.2f}x, manteniendo naturalidad")
+    energy = audio.get("energy")
+    if energy and str(energy).replace("_", " ").lower() not in lower:
+        additions.append(f"Energía {str(energy).replace('_', ' ')}")
+    emphasis = [str(item) for item in audio.get("emphasis_words") or []]
+    missing = [item for item in emphasis if item.lower() not in lower]
+    if missing:
+        additions.append("Enfatiza especialmente: " + ", ".join(missing))
+    if additions:
+        instruct = (instruct + ". " if instruct else "") + ". ".join(additions) + "."
+    return instruct
+
+
+def _normalize_focus(value: Any) -> tuple[float, float]:
+    if isinstance(value, dict):
+        focus = (float(value.get("x", 0.5)), float(value.get("y", 0.5)))
+    elif isinstance(value, (list, tuple)) and len(value) == 2:
+        focus = (float(value[0]), float(value[1]))
+    else:
+        focus = (0.5, 0.5)
+    return (min(max(focus[0], 0.0), 1.0), min(max(focus[1], 0.0), 1.0))
+
+
+def _normalize_sfx_events(data: dict[str, Any], defaults: dict[str, Any]) -> tuple[bool, list[dict[str, Any]]]:
+    sfx_defaults = defaults.get("sfx") or {}
+    enabled = bool(sfx_defaults.get("enabled", True))
+    raw_events = data.get("sfx") or []
+    if isinstance(raw_events, dict):
+        raw_events = [raw_events]
+    if not isinstance(raw_events, list):
+        raise ScriptFormatError("El campo sfx de una escena debe ser una lista u objeto")
+    events: list[dict[str, Any]] = []
+    for item in raw_events:
+        if not isinstance(item, dict):
+            raise ScriptFormatError(f"Cada evento sfx debe ser un objeto; recibido: {item!r}")
+        event = copy.deepcopy(item)
+        event.setdefault("volume", sfx_defaults.get("volume", 0.18))
+        event.setdefault("license_filter", sfx_defaults.get("license_filter", "CC0_or_royalty_free"))
+        event["enabled"] = bool(event.get("enabled", enabled))
+        event["at_sec"] = float(event.get("at_sec", 0.0))
+        event["volume"] = float(event.get("volume", 0.18))
+        events.append(event)
+    return enabled, events
+
+
+def _normalize_scene(data: dict[str, Any], index: int, defaults: dict[str, Any]) -> Scene:
     if not isinstance(data, dict):
         raise ScriptFormatError(f"La escena {index} debe ser un objeto")
     title_or_id = _first(data, ["id", "name", "title"], f"escena_{index:02d}")
     scene_id = slugify(str(title_or_id), fallback=f"escena-{index:02d}")
-    narration = str(_first(data, ["narration", "text", "voiceover", "audio"], "")).strip()
+
+    raw_audio = data.get("audio")
+    audio_data = raw_audio if isinstance(raw_audio, dict) else {}
+    audio = _deep_merge(defaults.get("voice") or {}, audio_data)
+    visual_data = data.get("visual") if isinstance(data.get("visual"), dict) else {}
+    visual_style = _deep_merge(defaults.get("visual_style") or {}, data.get("visual_style") or {})
+    camera = _deep_merge(defaults.get("camera") or {}, data.get("camera") or {})
+
+    narration_value = _first(data, ["narration", "text", "voiceover"], "")
+    if not narration_value and isinstance(raw_audio, str):
+        narration_value = raw_audio
+    if not narration_value:
+        narration_value = audio.get("text", "")
+    narration = str(narration_value).strip()
     if not narration:
         raise ScriptFormatError(f"La escena {index} no tiene narración")
-    scene_type = str(_first(data, ["type", "kind"], "map" if data.get("map") else "image")).lower()
+
+    type_value = _first(data, ["type", "kind"], None) or visual_data.get("type")
+    if not type_value:
+        type_value = "map" if data.get("map") or visual_data.get("map_config") else "image"
+    scene_type = str(type_value).lower()
     if scene_type not in {"image", "map"}:
         raise ScriptFormatError(f"Tipo de escena no soportado en {scene_id}: {scene_type}")
-    visual_prompt = str(_first(data, ["visual_prompt", "prompt", "image_prompt"], "")).strip()
+
+    visual_prompt = str(
+        _first(data, ["visual_prompt", "prompt", "image_prompt"], visual_data.get("prompt", ""))
+    ).strip()
+    style_prompt = str(visual_style.get("style_prompt") or "").strip()
+    if style_prompt and style_prompt.lower() not in visual_prompt.lower():
+        visual_prompt = (visual_prompt + ", " if visual_prompt else "") + style_prompt
     if scene_type == "image" and not visual_prompt:
         visual_prompt = (
             "Documentary cinematic realistic image, Spanish historical narration context: "
             + narration[:500]
         )
-    seed = data.get("seed")
+    negative_prompt = str(
+        _first(data, ["negative_prompt"], visual_data.get("negative_prompt") or visual_style.get("negative_prompt") or "")
+    ).strip()
+
+    seed = data.get("seed", visual_data.get("seed"))
     duration_hint = data.get("duration_hint", data.get("duration"))
-    focus_raw = data.get("focus") or data.get("framing") or {}
-    if isinstance(focus_raw, dict):
-        focus = (float(focus_raw.get("x", 0.5)), float(focus_raw.get("y", 0.5)))
-    elif isinstance(focus_raw, (list, tuple)) and len(focus_raw) == 2:
-        focus = (float(focus_raw[0]), float(focus_raw[1]))
-    else:
-        focus = (0.5, 0.5)
+    focus_raw = data.get("focus") or data.get("framing") or camera.get("focus") or {}
+    sfx_enabled, sfx_events = _normalize_sfx_events(data, defaults)
+    pause_after = audio.get("pause_after_sec", data.get("pause_after_sec", 0.0)) or 0.0
+    base_instruct = audio.get("instruct") or data.get("instruct") or data.get("voice_instruct") or ""
+
     return Scene(
         index=index,
         id=scene_id,
         type=scene_type,
         narration=narration,
         visual_prompt=visual_prompt,
-        voice=data.get("voice") or data.get("speaker"),
-        instruct=data.get("instruct") or data.get("voice_instruct"),
-        language=data.get("language"),
+        negative_prompt=negative_prompt,
+        voice=audio.get("speaker") or data.get("voice") or data.get("speaker"),
+        instruct=_compose_instruct(str(base_instruct), audio),
+        language=audio.get("language") or data.get("language"),
         seed=int(seed) if seed is not None else None,
         duration_hint=float(duration_hint) if duration_hint is not None else None,
-        map_spec=data.get("map"),
-        image_path=data.get("image_path"),
-        focus=(min(max(focus[0], 0.0), 1.0), min(max(focus[1], 0.0), 1.0)),
+        pause_after_sec=max(0.0, float(pause_after)),
+        map_spec=data.get("map") or visual_data.get("map_config"),
+        image_path=data.get("image_path") or visual_data.get("image_path"),
+        focus=_normalize_focus(focus_raw),
+        camera=camera,
+        visual_style=visual_style,
+        sfx_enabled=sfx_enabled,
+        sfx=sfx_events,
         raw=data,
     )
 
@@ -243,8 +367,10 @@ def load_script(path: str | Path) -> DocumentaryScript:
         raise ScriptFormatError("El guion debe ser un objeto JSON/YAML")
 
     title = str(data.get("title") or path.stem)
-    slug = slugify(str(data.get("slug") or title), fallback=path.stem)
-    language = str(data.get("language") or "spanish").lower()
+    slug = slugify(str(data.get("slug") or data.get("project_id") or title), fallback=path.stem)
+    default_voice = (data.get("defaults") or {}).get("voice") or {}
+    language = str(data.get("language") or default_voice.get("language") or "spanish").lower()
+    defaults = data.get("defaults") if isinstance(data.get("defaults"), dict) else {}
 
     raw_scenes = data.get("scenes")
     if raw_scenes is None:
@@ -258,8 +384,14 @@ def load_script(path: str | Path) -> DocumentaryScript:
     if not isinstance(raw_scenes, list) or not raw_scenes:
         raise ScriptFormatError("'scenes' debe ser una lista no vacía")
 
-    scenes = [_normalize_scene(item, index) for index, item in enumerate(raw_scenes, start=1)]
-    scenes_by_id = {scene.id: scene.index for scene in scenes}
+    scenes = [_normalize_scene(item, index, defaults) for index, item in enumerate(raw_scenes, start=1)]
+    scenes_by_id: dict[str, int] = {}
+    for scene in scenes:
+        scenes_by_id[scene.id] = scene.index
+        raw_id = _first(scene.raw, ["id", "name", "title"], None)
+        if raw_id is not None:
+            scenes_by_id[str(raw_id)] = scene.index
+            scenes_by_id[slugify(str(raw_id))] = scene.index
     shorts = _extract_top_level_shorts(data, scenes_by_id)
     shorts = _merge_scene_short_marks(shorts, scenes)
 
@@ -269,4 +401,14 @@ def load_script(path: str | Path) -> DocumentaryScript:
         if invalid:
             raise ScriptFormatError(f"El short {short.slug!r} referencia escenas inexistentes: {invalid}")
 
-    return DocumentaryScript(title=title, slug=slug, language=language, scenes=scenes, shorts=shorts, raw=data)
+    return DocumentaryScript(
+        title=title,
+        slug=slug,
+        language=language,
+        scenes=scenes,
+        shorts=shorts,
+        raw=data,
+        resolution=_resolution(data.get("resolution")),
+        fps=int(data["fps"]) if data.get("fps") is not None else None,
+        defaults=defaults,
+    )

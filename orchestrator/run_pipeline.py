@@ -20,6 +20,7 @@ from orchestrator.gpu_lock import exclusive_gpu_lock
 from orchestrator.script_loader import DocumentaryScript, Scene, load_script
 from skills.images_skill import ComfyUIClient
 from skills.maps_skill import generate_map
+from skills.sfx_skill import prepare_scene_sfx
 from skills.tts_skill import QwenTTSClient
 from skills.video_assembler import assemble_video, build_scene_asset
 
@@ -65,9 +66,31 @@ def configure_ffmpeg(config: dict[str, Any]) -> Path:
     return binary
 
 
-def _output_dirs(config: dict[str, Any], script: DocumentaryScript) -> dict[str, Path]:
-    output_root = resolve_path((config.get("project") or {}).get("output_root", "outputs"))
-    temp_root = resolve_path((config.get("project") or {}).get("temp_root", "temp"))
+def _is_within(path: Path, parent: Path) -> bool:
+    try:
+        path.resolve().relative_to(parent.resolve())
+        return True
+    except ValueError:
+        return False
+
+
+def _output_dirs(
+    config: dict[str, Any],
+    script: DocumentaryScript,
+    script_path: Path,
+    output_root_override: str | None = None,
+) -> dict[str, Path]:
+    project_config = config.get("project") or {}
+    if output_root_override:
+        output_root = resolve_path(output_root_override, base=script_path.parent)
+    else:
+        output_mode = str(project_config.get("output_mode", "auto")).lower()
+        external_script = not _is_within(script_path, ROOT)
+        if external_script and output_mode in {"auto", "script_dir"}:
+            output_root = (script_path.parent / "output").resolve()
+        else:
+            output_root = resolve_path(project_config.get("output_root", "outputs"))
+    temp_root = resolve_path(project_config.get("temp_root", "temp"))
     project_dir = output_root / script.slug
     dirs = {
         "output_root": output_root,
@@ -76,6 +99,7 @@ def _output_dirs(config: dict[str, Any], script: DocumentaryScript) -> dict[str,
         "images": project_dir / "assets" / "images",
         "maps": project_dir / "assets" / "maps",
         "audio": project_dir / "assets" / "audio",
+        "sfx": project_dir / "assets" / "sfx",
         "frames": project_dir / "assets" / "frames",
         "shorts_frames": project_dir / "assets" / "frames_shorts",
         "manifests": project_dir / "assets" / "manifests",
@@ -83,6 +107,20 @@ def _output_dirs(config: dict[str, Any], script: DocumentaryScript) -> dict[str,
     for path in dirs.values():
         path.mkdir(parents=True, exist_ok=True)
     return dirs
+
+
+def _shorts_output_root(
+    shorts_config: dict[str, Any],
+    script_path: Path,
+    output_dir_override: str | None = None,
+) -> Path:
+    if output_dir_override:
+        return resolve_path(output_dir_override, base=script_path.parent)
+    external_script = not _is_within(script_path, ROOT)
+    output_mode = str(shorts_config.get("output_mode", "auto")).lower()
+    if external_script and output_mode in {"auto", "script_dir"}:
+        return (script_path.parent / "shorts").resolve()
+    return resolve_path(shorts_config.get("output_dir", "outputs/shorts"))
 
 
 def _external_image_path(scene: Scene, script_path: Path) -> Path | None:
@@ -142,14 +180,15 @@ def generate_images(
         seed = scene.seed if scene.seed is not None else 100000 + scene.index
         prefix = f"{script.slug}_{scene.index:02d}_{scene.id}"
         LOGGER.info("Generando imagen escena %s de forma síncrona: %s", scene.index, output)
+        scene_style = scene.visual_style or {}
         client.generate_image(
             prompt_text=scene.visual_prompt,
             output_path=output,
-            negative_prompt=image_config.get("negative_prompt", ""),
-            width=int(image_config.get("width", 1344)),
-            height=int(image_config.get("height", 768)),
-            steps=int(image_config.get("steps", 20)),
-            cfg=float(image_config.get("cfg", 3.8)),
+            negative_prompt=scene.negative_prompt or image_config.get("negative_prompt", ""),
+            width=int(scene_style.get("width", image_config.get("width", 1344))),
+            height=int(scene_style.get("height", image_config.get("height", 768))),
+            steps=int(scene_style.get("steps", image_config.get("steps", 20))),
+            cfg=float(scene_style.get("cfg", image_config.get("cfg", 3.8))),
             sampler=image_config.get("sampler", "euler"),
             scheduler_internal=image_config.get("scheduler_internal", "simple"),
             seed=seed,
@@ -200,6 +239,17 @@ def generate_audios(
     return outputs
 
 
+def prepare_sfx_assets(script: DocumentaryScript, dirs: dict[str, Path]) -> dict[int, list[dict[str, Any]]]:
+    prepared: dict[int, list[dict[str, Any]]] = {}
+    for scene in script.scenes:
+        events = prepare_scene_sfx(scene, dirs["sfx"]) if scene.sfx_enabled else []
+        scene.sfx = events
+        prepared[scene.index] = events
+        if events:
+            LOGGER.info("SFX preparados para escena %s: %s", scene.index, len(events))
+    return prepared
+
+
 def expected_assets(script: DocumentaryScript, dirs: dict[str, Path], script_path: Path) -> dict[int, dict[str, Any]]:
     assets: dict[int, dict[str, Any]] = {}
     for scene in script.scenes:
@@ -239,7 +289,7 @@ def run_pipeline(args: argparse.Namespace) -> dict[str, Any]:
     maps_config = load_yaml(args.maps_config)
     script_path = Path(args.script).resolve()
     script = load_script(script_path)
-    dirs = _output_dirs(config, script)
+    dirs = _output_dirs(config, script, script_path, output_root_override=args.output_root)
     configure_ffmpeg(config)
 
     LOGGER.info("Guion cargado: %s (%s escenas, %s shorts)", script.title, len(script.scenes), len(script.shorts))
@@ -274,6 +324,7 @@ def run_pipeline(args: argparse.Namespace) -> dict[str, Any]:
             audio_outputs = generate_audios(script, dirs, config, voices_config, force=args.force_audio)
     LOGGER.info("Lock exclusivo de GPU liberado")
 
+    sfx_outputs = prepare_sfx_assets(script, dirs)
     assets = expected_assets(script, dirs, script_path)
     generation_manifest = {
         "script": str(script_path),
@@ -282,6 +333,7 @@ def run_pipeline(args: argparse.Namespace) -> dict[str, Any]:
         "scenes": assets,
         "generated_images": {str(k): str(v) for k, v in image_outputs.items()},
         "generated_audio": {str(k): {"path": str(v[0]), "duration_sec": v[1]} for k, v in audio_outputs.items()},
+        "generated_sfx": {str(k): v for k, v in sfx_outputs.items() if v},
     }
     write_json(dirs["manifests"] / "generation_assets.json", generation_manifest)
 
@@ -298,12 +350,14 @@ def run_pipeline(args: argparse.Namespace) -> dict[str, Any]:
     video_config = config.get("video") or {}
     main_output = dirs["project"] / str(video_config.get("output_name", "video_final.mp4"))
     main_assets = [assets[scene.index] for scene in script.scenes]
+    main_resolution = script.resolution or video_config.get("resolution", [1920, 1080])
+    main_fps = int(script.fps or video_config.get("fps", 24))
     LOGGER.info("Ensamblando video principal en %s", main_output)
     main_result = assemble_video(
         main_assets,
         main_output,
-        resolution=video_config.get("resolution", [1920, 1080]),
-        fps=int(video_config.get("fps", 24)),
+        resolution=main_resolution,
+        fps=main_fps,
         temp_dir=dirs["frames"] / "main",
         fit=video_config.get("fit", "cover"),
         codec=video_config.get("codec", "libx264"),
@@ -318,7 +372,7 @@ def run_pipeline(args: argparse.Namespace) -> dict[str, Any]:
     shorts_results = []
     shorts_config = config.get("shorts") or {}
     if shorts_config.get("enabled", True) and not args.skip_shorts and script.shorts:
-        shorts_output_root = resolve_path(shorts_config.get("output_dir", "outputs/shorts"))
+        shorts_output_root = _shorts_output_root(shorts_config, script_path, output_dir_override=args.shorts_output_dir)
         shorts_output_root.mkdir(parents=True, exist_ok=True)
         for short in sorted(script.shorts, key=lambda item: (item.order, item.slug)):
             selected = [assets[idx] for idx in short.scene_indices if idx in assets]
@@ -326,14 +380,16 @@ def run_pipeline(args: argparse.Namespace) -> dict[str, Any]:
                 LOGGER.warning("Short %s omitido por no tener suficientes escenas", short.slug)
                 continue
             output = shorts_output_root / f"{script.slug}_{short.slug}.mp4"
+            short_resolution = short.resolution or shorts_config.get("resolution", [1080, 1920])
+            short_fit = short.crop_strategy or shorts_config.get("framing_strategy", "smart_center_crop")
             LOGGER.info("Ensamblando Short %s con escenas %s reutilizando assets ya generados", short.slug, short.scene_indices)
             result = assemble_video(
                 selected,
                 output,
-                resolution=shorts_config.get("resolution", [1080, 1920]),
-                fps=int(shorts_config.get("fps", video_config.get("fps", 24))),
+                resolution=short_resolution,
+                fps=int(shorts_config.get("fps", main_fps)),
                 temp_dir=dirs["shorts_frames"] / short.slug,
-                fit=shorts_config.get("framing_strategy", "smart_center_crop"),
+                fit=short_fit,
                 codec=shorts_config.get("codec", video_config.get("codec", "libx264")),
                 audio_codec=shorts_config.get("audio_codec", video_config.get("audio_codec", "aac")),
                 bitrate=shorts_config.get("bitrate", "6000k"),
@@ -367,6 +423,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--config", default="config/pipeline.yaml", help="Configuración principal")
     parser.add_argument("--voices-config", default="config/voices.yaml", help="Configuración de voces")
     parser.add_argument("--maps-config", default="config/maps.yaml", help="Configuración de mapas")
+    parser.add_argument("--output-root", help="Sobrescribe la raíz de salida del proyecto")
+    parser.add_argument("--shorts-output-dir", help="Sobrescribe la carpeta de salida de Shorts")
     parser.add_argument("--dry-run", action="store_true", help="Valida el guion y escribe el plan sin generar")
     parser.add_argument("--skip-maps", action="store_true", help="No regenerar mapas")
     parser.add_argument("--skip-images", action="store_true", help="No regenerar imágenes")

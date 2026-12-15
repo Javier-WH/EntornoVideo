@@ -1,4 +1,5 @@
 project:
+  output_mode: auto
   output_root: outputs
   temp_root: temp
   default_language: spanish

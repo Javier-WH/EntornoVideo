@@ -67,3 +67,49 @@ def test_short_accepts_single_scene_scalar(tmp_path):
     }), encoding="utf-8")
     script = load_script(path)
     assert script.shorts[0].scene_indices == [1]
+
+
+def test_nested_guion_schema_defaults_visual_camera_sfx(tmp_path):
+    data = {
+        "project_id": "proyecto_test_01",
+        "title": "Prueba anidada",
+        "resolution": [1920, 1080],
+        "fps": 30,
+        "defaults": {
+            "voice": {"speaker": "eric", "language": "spanish", "instruct": "base", "speed": 1.04},
+            "visual_style": {"style_prompt": "friendly cartoon", "steps": 20, "cfg": 3.7},
+            "camera": {"transition": "crossfade", "transition_duration_sec": 0.4, "pan": {"mode": "slow_zoom_in", "zoom_start": 1, "zoom_end": 1.1}},
+            "sfx": {"enabled": True, "license_filter": "CC0_or_royalty_free", "volume": 0.18},
+        },
+        "scenes": [
+            {
+                "id": "sc_01",
+                "text": "uno",
+                "audio": {"instruct": "escena", "pause_after_sec": 0.25, "emphasis_words": ["uno"]},
+                "visual": {"type": "image", "prompt": "prompt", "negative_prompt": "negative"},
+                "sfx": [{"cue": "soft", "source": "procedural", "at_sec": 0.1}],
+                "short_tags": ["short_uno"],
+            },
+            {"id": "sc_02", "text": "dos", "visual": {"type": "map", "map_config": {"region": "world"}}},
+        ],
+        "shorts": [{"short_id": "short_uno", "title": "Uno", "scenes": ["sc_01"], "resolution": [1080, 1920], "crop_strategy": "smart_center_pan"}],
+    }
+    path = tmp_path / "guion.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    script = load_script(path)
+    assert script.slug == "proyecto-test-01"
+    assert script.fps == 30
+    assert script.resolution == [1920, 1080]
+    first = script.scenes[0]
+    assert first.type == "image"
+    assert "friendly cartoon" in first.visual_prompt
+    assert first.negative_prompt == "negative"
+    assert first.pause_after_sec == 0.25
+    assert first.camera["pan"]["mode"] == "slow_zoom_in"
+    assert first.sfx[0]["license_filter"] == "CC0_or_royalty_free"
+    assert script.scenes[1].type == "map"
+    short = script.shorts[0]
+    assert short.slug == "short-uno"
+    assert short.scene_indices == [1]
+    assert short.resolution == [1080, 1920]
+    assert short.crop_strategy == "smart_center_pan"

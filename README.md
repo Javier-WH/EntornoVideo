@@ -237,8 +237,9 @@ El pipeline ejecuta las fases en este orden:
 1. Mapas (CPU).
 2. Imágenes, una a una, mediante ComfyUI.
 3. Audios, uno a uno, mediante Qwen3-TTS.
-4. Ensamblaje del video principal.
-5. Ensamblaje secuencial de Shorts.
+4. Preparación local de SFX procedurales libres de derechos.
+5. Ensamblaje del video principal.
+6. Ensamblaje secuencial de Shorts.
 
 `orchestrator/gpu_lock.py` crea un lock interproceso en `temp/gpu.lock`. El lock se mantiene durante todas las fases GPU de imágenes y TTS para impedir que otro proceso genere imágenes mientras este genera audio, o viceversa.
 
@@ -285,6 +286,44 @@ Para mapas:
 
 También se admite un guion narrativo simple en `narrative` o `script`; se divide en escenas por párrafos o encabezados `Escena N`.
 
+### Esquema extendido por `defaults` y escenas anidadas
+
+El loader también admite guiones de producción con `project_id`, `resolution`, `fps`, `defaults` y campos anidados por escena:
+
+```json
+{
+  "project_id": "mi_proyecto_01",
+  "resolution": [1920, 1080],
+  "fps": 30,
+  "defaults": {
+    "voice": {"speaker": "eric", "language": "spanish", "instruct": "..."},
+    "visual_style": {"style_prompt": "...", "steps": 20, "cfg": 3.7},
+    "camera": {"pan": {"mode": "slow_zoom_in", "zoom_start": 1.0, "zoom_end": 1.1}},
+    "sfx": {"enabled": true, "license_filter": "CC0_or_royalty_free", "volume": 0.18}
+  },
+  "scenes": [
+    {
+      "id": "sc_01",
+      "text": "Texto narrado.",
+      "audio": {"speaker": "eric", "instruct": "...", "pause_after_sec": 0.25},
+      "visual": {"type": "image", "prompt": "...", "negative_prompt": "..."},
+      "camera": {"pan": {"mode": "slow_pan_right", "zoom_start": 1.0, "zoom_end": 1.12}},
+      "sfx": [{"cue": "mountain_wind_light", "at_sec": 0.0, "volume": 0.15}]
+    }
+  ]
+}
+```
+
+Notas de interpretación:
+
+- `audio` tiene prioridad sobre `defaults.voice`; `visual` sobre `defaults.visual_style`; `camera` se fusiona con `defaults.camera`.
+- `speed`, `energy`, `tone` y `emphasis_words` se incorporan al `instruct` porque la API local de Qwen3-TTS expresa esas variaciones por instrucción.
+- `pause_after_sec` no altera el WAV: extiende la escena con silencio durante el montaje.
+- `visual.type: "map"` usa `visual.map_config`; `visual.type: "image"` usa `visual.prompt` y `visual.negative_prompt`.
+- Los `sfx` sin archivo local se sintetizan proceduralmente en `assets/sfx`. Son audio original generado localmente y libre de derechos; no se descargan automáticamente fuentes externas ambiguas.
+- `camera.pan` admite `slow_pan_right`, `slow_pan_left`, `slow_zoom_in` y `slow_zoom_out`, con `zoom_start`, `zoom_end` y easing `linear`, `ease_in`, `ease_out` o `ease_in_out`.
+- `camera.transition: "crossfade"` aplica transición visual con la duración de `transition_duration_sec`.
+
 ## Extracción automática de Shorts
 
 Hay dos mecanismos, combinables.
@@ -294,10 +333,12 @@ Hay dos mecanismos, combinables.
 ```json
 "shorts": [
   {
+    "short_id": "short_01_senado",
     "title": "El Senado que cambió Roma",
-    "slug": "senado-que-cambio-roma",
     "scenes": [1, 3],
-    "order": 1
+    "order": 1,
+    "resolution": [1080, 1920],
+    "crop_strategy": "smart_center_pan"
   }
 ]
 ```
@@ -337,13 +378,15 @@ o
 "short": "slug-del-short"
 ```
 
-Los Shorts se generan **después** del video principal, en `outputs/shorts`, con resolución por defecto `1080x1920`. Reutilizan los `.wav`, imágenes y mapas ya creados; no vuelven a llamar a ComfyUI ni a Qwen3-TTS.
+También se admite `short_tags: ["short_01"]` por escena, útil cuando el arreglo superior `shorts` ya define título, resolución y estrategia.
 
-La estrategia vertical por defecto es `smart_center_crop`, actualmente implementada como recorte de cobertura centrado con soporte de `focus` por escena. Alternativas en `config/pipeline.yaml`: `center_crop`, `cover`, `contain` y `blur_pad`.
+Los Shorts se generan **después** del video principal, con resolución por defecto `1080x1920`. Reutilizan los `.wav`, imágenes, mapas y SFX ya creados; no vuelven a llamar a ComfyUI ni a Qwen3-TTS.
+
+La estrategia vertical por defecto es `smart_center_crop`, implementada como recorte de cobertura centrado con soporte de `focus` por escena. `smart_center_pan` además aplica un paneo horizontal suave cuando la escena no define ya `camera.pan`. Alternativas en `config/pipeline.yaml`: `center_crop`, `cover`, `contain` y `blur_pad`.
 
 ## Salidas
 
-Para un guion con `slug: roma-senado`:
+Para un guion dentro del repositorio con `slug: roma-senado`:
 
 ```text
 outputs/roma-senado/
@@ -353,11 +396,32 @@ outputs/roma-senado/
     images/
     maps/
     audio/
+    sfx/
     frames/
     frames_shorts/
     manifests/
 outputs/shorts/
   roma-senado_senado-que-cambio-roma.mp4
+```
+
+Con `project.output_mode: auto`, si el guion está fuera del repositorio, las salidas se crean automáticamente junto al guion. Por ejemplo, para `D:\CanalYoutube\Roma_01\Guion.json`:
+
+```text
+D:\CanalYoutube\Roma_01\
+  output\roma-historia-01\
+    video_final.mp4
+    pipeline_manifest.json
+    assets\
+  shorts\
+    roma-historia-01_short-01-....mp4
+```
+
+Se puede forzar otra ubicación sin cambiar el guion:
+
+```powershell
+.\.venv\Scripts\python.exe -m orchestrator.run_pipeline D:\CanalYoutube\Roma_01\Guion.json `
+  --output-root D:\CanalYoutube\Roma_01\output `
+  --shorts-output-dir D:\CanalYoutube\Roma_01\shorts
 ```
 
 ## Flujo recomendado con GitHub

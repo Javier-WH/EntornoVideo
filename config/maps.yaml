@@ -42,6 +42,12 @@ regions:
   rome:
     extent: [8, 17, 38, 45]
     label: Italia central
+  western_and_central_mediterranean:
+    extent: [-10, 24, 29, 47]
+    label: Mediterráneo occidental y central
+  roman_empire_peak_trajan:
+    extent: [-12, 50, 24, 58]
+    label: Imperio romano en su apogeo
   latin_america:
     extent: [-120, -30, -60, 35]
     label: América Latina
