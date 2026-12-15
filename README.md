@@ -463,7 +463,7 @@ Después solo cambia o copia el guion:
 - **`ffmpeg` no se reconoce**: abre una terminal nueva o ejecuta `scripts/install_ffmpeg.ps1`; el verificador muestra la ruta exacta encontrada.
 - **pip falla con un CA de PostgreSQL**: elimina temporalmente `CURL_CA_BUNDLE` como se indica en la instalación.
 - **ComfyUI no responde**: arranca `scripts/start_comfyui.ps1` y espera a que muestre el servidor en 8188.
-- **Qwen3-TTS no responde**: arranca `scripts/start_tts_server.ps1`; la primera carga del modelo puede tardar y puede descargar pesos de Hugging Face.
+- **Qwen3-TTS no responde**: arranca `scripts/start_tts_server.ps1`; el servidor usa carga perezosa para no ocupar VRAM durante la fase de imágenes, así que la primera síntesis puede tardar y puede descargar pesos de Hugging Face.
 - **CUDA no disponible en Qwen3-TTS**: reejecuta `scripts/install_qwen3_tts.ps1` y revisa drivers NVIDIA.
 - **Validación de workflow ComfyUI**: confirma que `workflows/qwen_image_api.json` es formato API y que los tres `.safetensors` están en sus carpetas exactas.
 - **VRAM alta**: cierra procesos Python/ComfyUI duplicados y no ejecutes dos pipelines a la vez. El pipeline ya serializa imágenes y audios.

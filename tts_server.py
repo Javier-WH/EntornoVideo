@@ -26,6 +26,7 @@ PORT = 8880
 
 _model: Qwen3TTSModel | None = None
 _generation_lock = threading.Lock()
+_load_lock = threading.Lock()
 _startup_error: str | None = None
 
 
@@ -40,24 +41,26 @@ def _load_model() -> Qwen3TTSModel:
     global _model, _startup_error
     if _model is not None:
         return _model
-    try:
-        if not torch.cuda.is_available():
-            raise RuntimeError("CUDA no está disponible para Qwen3-TTS")
-        _model = Qwen3TTSModel.from_pretrained(
-            MODEL_NAME,
-            device_map="cuda:0",
-            dtype=torch.bfloat16,
-        )
-        _startup_error = None
-        return _model
-    except Exception as exc:
-        _startup_error = repr(exc)
-        raise
+    with _load_lock:
+        if _model is not None:
+            return _model
+        try:
+            if not torch.cuda.is_available():
+                raise RuntimeError("CUDA no está disponible para Qwen3-TTS")
+            _model = Qwen3TTSModel.from_pretrained(
+                MODEL_NAME,
+                device_map="cuda:0",
+                dtype=torch.bfloat16,
+            )
+            _startup_error = None
+            return _model
+        except Exception as exc:
+            _startup_error = repr(exc)
+            raise
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    _load_model()
     yield
 
 
@@ -67,8 +70,9 @@ app = FastAPI(title="Qwen3-TTS local", version="1.0.0", lifespan=lifespan)
 @app.get("/health")
 def health() -> dict[str, Any]:
     return {
-        "ok": _model is not None and _startup_error is None,
+        "ok": torch.cuda.is_available() and _startup_error is None,
         "model": MODEL_NAME,
+        "model_loaded": _model is not None,
         "cuda_available": torch.cuda.is_available(),
         "device": "cuda:0",
         "startup_error": _startup_error,
@@ -77,9 +81,7 @@ def health() -> dict[str, Any]:
 
 @app.get("/voices")
 def voices() -> dict[str, Any]:
-    model = _model
-    if model is None:
-        raise HTTPException(status_code=503, detail="El modelo todavía no está cargado")
+    model = _load_model()
     return {
         "speakers": model.get_supported_speakers(),
         "languages": model.get_supported_languages(),
@@ -90,12 +92,10 @@ def voices() -> dict[str, Any]:
 
 @app.post("/synthesize")
 def synthesize(request: SynthesizeRequest) -> Response:
-    model = _model
-    if model is None:
-        raise HTTPException(status_code=503, detail=_startup_error or "El modelo todavía no está cargado")
     started = time.monotonic()
     try:
         with _generation_lock:
+            model = _load_model()
             wavs, sample_rate = model.generate_custom_voice(
                 text=request.text,
                 language=request.language,
