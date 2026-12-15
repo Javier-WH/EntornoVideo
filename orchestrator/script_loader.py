@@ -113,6 +113,14 @@ def _parse_range(value: Any) -> tuple[int, int] | None:
     return None
 
 
+def _as_ref_list(value: Any) -> list[Any]:
+    if value is None:
+        return []
+    if isinstance(value, (list, tuple)):
+        return list(value)
+    return [value]
+
+
 def _extract_top_level_shorts(data: dict[str, Any], scenes_by_id: dict[str, int]) -> list[ShortSpec]:
     result: list[ShortSpec] = []
     for position, item in enumerate(data.get("shorts") or [], start=1):
@@ -122,10 +130,8 @@ def _extract_top_level_shorts(data: dict[str, Any], scenes_by_id: dict[str, int]
         slug = slugify(str(item.get("slug") or title), fallback=f"short-{position}")
         order = int(item.get("order") or position)
         refs: list[Any] = []
-        if item.get("scenes") is not None:
-            refs.extend(item["scenes"])
-        if item.get("scene_ids") is not None:
-            refs.extend(item["scene_ids"])
+        refs.extend(_as_ref_list(item.get("scenes")))
+        refs.extend(_as_ref_list(item.get("scene_ids")))
         range_value = item.get("scene_range", item.get("range"))
         if range_value is None and item.get("start") is not None and item.get("end") is not None:
             range_value = [item["start"], item["end"]]

@@ -56,3 +56,14 @@ def test_invalid_short_reference_fails(tmp_path):
     }), encoding="utf-8")
     with pytest.raises(ScriptFormatError):
         load_script(path)
+
+
+def test_short_accepts_single_scene_scalar(tmp_path):
+    path = tmp_path / "guion.json"
+    path.write_text(json.dumps({
+        "title": "Scalar",
+        "scenes": [{"narration": "uno"}],
+        "shorts": [{"title": "uno", "scenes": 1}],
+    }), encoding="utf-8")
+    script = load_script(path)
+    assert script.shorts[0].scene_indices == [1]
