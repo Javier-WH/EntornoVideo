@@ -1,0 +1,65 @@
+{
+  "title": "Roma: el Senado que transformó una república",
+  "slug": "roma-senado",
+  "language": "spanish",
+  "scenes": [
+    {
+      "id": "senado-en-sesion",
+      "type": "image",
+      "narration": "En el corazón de la antigua Roma, el Senado debatía el destino de la República entre mármol, togas y tensiones políticas.",
+      "visual_prompt": "Hyperrealistic documentary film still inside the ancient Roman Senate, senators in weathered wool togas debating intensely, marble architecture, dramatic shafts of natural sunlight through dust, realistic skin texture, historical accuracy, widescreen cinematic composition, no modern objects, no text, no watermark",
+      "voice": "eric",
+      "seed": 447606998,
+      "focus": { "x": 0.5, "y": 0.45 }
+    },
+    {
+      "id": "mapa-mediterraneo-romano",
+      "type": "map",
+      "narration": "Desde Italia, la influencia romana se extendió por el Mediterráneo, conectando ciudades, rutas comerciales y legiones.",
+      "map": {
+        "region": "mediterranean",
+        "title": "El Mediterráneo romano",
+        "subtitle": "Rutas y centros de poder de la República",
+        "labels": [
+          { "name": "Roma", "lat": 41.9028, "lon": 12.4964, "year": "509 a. C." },
+          { "name": "Cartago", "lat": 36.8528, "lon": 10.3233 },
+          { "name": "Atenas", "lat": 37.9838, "lon": 23.7275 }
+        ],
+        "routes": [
+          {
+            "name": "Ruta central",
+            "points": [[41.9028, 12.4964], [38.0, 15.0], [36.8528, 10.3233]]
+          },
+          {
+            "name": "Ruta oriental",
+            "points": [[41.9028, 12.4964], [40.6, 17.4], [37.9838, 23.7275]]
+          }
+        ]
+      },
+      "voice": "eric",
+      "short": {
+        "include": true,
+        "slug": "mediterraneo-romano",
+        "title": "El Mediterráneo en manos de Roma",
+        "order": 2
+      }
+    },
+    {
+      "id": "legion-en-la-frontera",
+      "type": "image",
+      "narration": "En las fronteras, las legiones sostenían un orden frágil mientras la República se acercaba a una transformación irreversible.",
+      "visual_prompt": "Cinematic realistic documentary image of Roman legionaries on a northern frontier at dawn, segmented armor with realistic metal wear, wooden palisade, cold mist, mud and grass, dramatic natural light, historically grounded, wide composition, no modern elements, no text, no watermark",
+      "voice": "eric",
+      "seed": 447606999,
+      "focus": { "x": 0.52, "y": 0.42 }
+    }
+  ],
+  "shorts": [
+    {
+      "title": "El Senado que cambió Roma",
+      "slug": "senado-que-cambio-roma",
+      "scenes": [1, 3],
+      "order": 1
+    }
+  ]
+}

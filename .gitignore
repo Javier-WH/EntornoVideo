@@ -1,0 +1,44 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Entornos virtuales
+.venv/
+venv/
+env/
+
+# Salidas pesadas y temporales del pipeline
+outputs/*
+!outputs/.gitkeep
+temp/*
+!temp/.gitkeep
+
+# Excepciones: assets pequeños de documentación o muestras si se añaden después
+!docs/assets/
+
+# Node / herramientas externas
+node_modules/
+tools/ffmpeg/
+
+# Windows
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+
+# IDE
+.idea/
+.vscode/
+*.code-workspace
+
+# Secretos y configuración local
+.env
+.env.*
+!.env.example
+config/local.yaml

@@ -1,0 +1,50 @@
+output:
+  width: 1344
+  height: 768
+  dpi: 160
+  format: png
+
+style:
+  background: "#0d1520"
+  ocean: "#13283a"
+  land: "#d8ceb8"
+  border: "#6f7f86"
+  coastline: "#8fa4ad"
+  grid: "#334b5d"
+  route: "#f2b134"
+  route_width: 2.8
+  marker: "#d95040"
+  marker_edge: "#ffffff"
+  label: "#f5f1e8"
+  label_size: 10
+  title: "#f5f1e8"
+  title_size: 18
+  subtitle: "#aab8c2"
+  font_family: DejaVu Sans
+  projection: PlateCarree
+
+regions:
+  world:
+    extent: [-180, 180, -60, 85]
+    label: Mundo
+  europe:
+    extent: [-12, 32, 34, 62]
+    label: Europa
+  mediterranean:
+    extent: [-8, 38, 29, 48]
+    label: Mediterráneo
+  iberia:
+    extent: [-11, 5, 34, 45]
+    label: Península Ibérica
+  italy:
+    extent: [5, 22, 36, 48]
+    label: Italia
+  rome:
+    extent: [8, 17, 38, 45]
+    label: Italia central
+  latin_america:
+    extent: [-120, -30, -60, 35]
+    label: América Latina
+  custom:
+    extent: [-180, 180, -60, 85]
+    label: Región personalizada

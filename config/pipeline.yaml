@@ -1,0 +1,77 @@
+project:
+  output_root: outputs
+  temp_root: temp
+  default_language: spanish
+
+comfyui:
+  endpoint: http://127.0.0.1:8188
+  workflow: workflows/qwen_image_api.json
+  poll_interval_sec: 1.0
+  timeout_sec: 900
+  free_after_images: true
+  image:
+    width: 1344
+    height: 768
+    steps: 20
+    scheduler: BasicScheduler
+    scheduler_internal: simple
+    sampler: euler
+    cfg: 3.8
+    negative_prompt: >-
+      cartoon, anime, illustration, painting, oil painting, brushstrokes,
+      3D render, CGI, plastic skin, airbrushed, smooth skin, blurry,
+      out of focus, low resolution, watermark, text, logo, modern objects
+    model: qwen_image_2.1_int8_convrot.safetensors
+    clip: qwen3vl_8b_w4a8.safetensors
+    vae: qwen_image_2.1_vae_bf16.safetensors
+    filename_prefix: documental
+
+tts:
+  endpoint: http://127.0.0.1:8880
+  synthesize_path: /synthesize
+  timeout_sec: 600
+  default_voice: eric
+  default_language: spanish
+  audio_format: wav
+
+video:
+  fps: 24
+  resolution: [1920, 1080]
+  fit: cover
+  codec: libx264
+  audio_codec: aac
+  bitrate: 8000k
+  audio_bitrate: 192k
+  preset: medium
+  fade_sec: 0.25
+  output_name: video_final.mp4
+
+ffmpeg:
+  binary: ffmpeg
+  threads: 0
+
+shorts:
+  enabled: true
+  resolution: [1080, 1920]
+  fps: 24
+  framing_strategy: smart_center_crop
+  output_dir: outputs/shorts
+  max_duration_sec: 59
+  min_scenes: 1
+  codec: libx264
+  audio_codec: aac
+  bitrate: 6000k
+
+gpu:
+  lock_file: temp/gpu.lock
+  acquire_timeout_sec: 0
+  phases:
+    - maps
+    - images
+    - audio
+    - assemble
+    - shorts
+
+maps:
+  enabled: true
+  config: config/maps.yaml

@@ -1,0 +1,88 @@
+default_voice: eric
+default_language: spanish
+default_instruct: >-
+  Narración documental dinámica, clara y firme, con buena proyección,
+  ritmo ágil, énfasis preciso y sin arrastrar las palabras.
+
+voices:
+  eric:
+    gender: male
+    native_language: chinese_sichuan
+    recommended_use: narración documental principal
+    energy: alta
+    instruct: >-
+      Narración documental dinámica, clara y firme, con buena proyección,
+      ritmo ágil, énfasis preciso y sin arrastrar las palabras.
+  aiden:
+    gender: male
+    native_language: english
+    recommended_use: narración sobria o institucional
+    energy: media-alta
+    instruct: >-
+      Narración documental clara, cercana y segura, con ritmo fluido,
+      articulación precisa y tono natural.
+  ryan:
+    gender: male
+    native_language: english
+    recommended_use: narración informativa con ritmo vivo
+    energy: alta
+    instruct: >-
+      Narración documental enérgica pero controlada, clara, directa,
+      sin pausas excesivas y con énfasis natural en las ideas clave.
+  vivian:
+    gender: female
+    native_language: chinese_mandarin
+    recommended_use: voz femenina clara para explicación
+    energy: media
+    instruct: >-
+      Narración documental clara, cálida y precisa, con ritmo natural
+      y excelente inteligibilidad.
+  serena:
+    gender: female
+    native_language: chinese_mandarin
+    recommended_use: voz femenina serena para contexto histórico
+    energy: media
+    instruct: >-
+      Narración documental elegante, clara y estable, sin lentitud excesiva
+      y con articulación muy nítida.
+  dylan:
+    gender: male
+    native_language: chinese_beijing
+    recommended_use: voz masculina alternativa
+    energy: media
+    instruct: >-
+      Narración documental clara y natural, con ritmo ágil y tono firme.
+  uncle_fu:
+    gender: male
+    native_language: chinese_mandarin
+    recommended_use: relato solemne o personaje maduro
+    energy: media
+    instruct: >-
+      Narración documental madura, clara y expresiva, manteniendo ritmo
+      fluido y excelente dicción.
+  ono_anna:
+    gender: female
+    native_language: japanese
+    recommended_use: voz femenina alternativa
+    energy: media
+    instruct: >-
+      Narración documental clara, precisa y natural, con ritmo fluido.
+  sohee:
+    gender: female
+    native_language: korean
+    recommended_use: voz femenina joven y clara
+    energy: media-alta
+    instruct: >-
+      Narración documental luminosa, clara y dinámica, con articulación precisa.
+
+languages:
+  - spanish
+  - chinese
+  - english
+  - japanese
+  - korean
+  - german
+  - french
+  - russian
+  - portuguese
+  - italian
