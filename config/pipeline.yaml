@@ -22,6 +22,10 @@ comfyui:
       cartoon, anime, illustration, painting, oil painting, brushstrokes,
       3D render, CGI, plastic skin, airbrushed, smooth skin, blurry,
       out of focus, low resolution, watermark, text, logo, modern objects
+    layered_negative_prompt: >-
+      photorealistic, hyperrealistic, live action, blurry, out of focus,
+      low resolution, watermark, text, logo, modern objects, extra limbs,
+      deformed hands, duplicate character, cropped body
     model: qwen_image_2.1_int8_convrot.safetensors
     clip: qwen3vl_8b_w4a8.safetensors
     vae: qwen_image_2.1_vae_bf16.safetensors
@@ -35,8 +39,18 @@ tts:
   default_language: spanish
   audio_format: wav
 
+audio:
+  narration:
+    enabled: true
+    target_rms_db: -20.0
+    peak_ceiling_db: -1.5
+    max_gain_db: 14.0
+    max_attenuation_db: 12.0
+    mono_decode_compensation_db: 3.0103
+  sfx_volume_scale: 0.8
+
 video:
-  fps: 24
+  fps: 30
   resolution: [1920, 1080]
   fit: cover
   codec: libx264
@@ -46,6 +60,18 @@ video:
   preset: medium
   fade_sec: 0.25
   output_name: video_final.mp4
+  export:
+    codec: h264_nvenc
+    preset: p4
+    cq: 20
+    fallback_codec: libx264
+  camera:
+    backend: auto
+    supersample_factor: 2.0
+    resampling: bicubic
+    crop_margin: 0.04
+    pan_travel: 0.65
+    zoom_interpolation: exponential
 
 ffmpeg:
   binary: ffmpeg
@@ -54,7 +80,7 @@ ffmpeg:
 shorts:
   enabled: true
   resolution: [1080, 1920]
-  fps: 24
+  fps: 30
   framing_strategy: smart_center_crop
   output_dir: outputs/shorts
   max_duration_sec: 59

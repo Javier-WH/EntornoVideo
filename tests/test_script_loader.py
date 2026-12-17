@@ -113,3 +113,44 @@ def test_nested_guion_schema_defaults_visual_camera_sfx(tmp_path):
     assert short.scene_indices == [1]
     assert short.resolution == [1080, 1920]
     assert short.crop_strategy == "smart_center_pan"
+
+
+def test_layered_25d_scene_preserves_background_overlays_and_pan(tmp_path):
+    data = {
+        "project_id": "layered_test",
+        "defaults": {
+            "visual_style": {"style_prompt": "comic style", "steps": 20, "cfg": 3.7},
+            "camera": {"supersample_factor": 2.0, "resampling": "bicubic"},
+        },
+        "scenes": [{
+            "id": "sc_01",
+            "text": "narración",
+            "visual": {
+                "type": "layered_25d",
+                "background": {
+                    "prompt": "background prompt",
+                    "pan": {"mode": "slow_pan_right", "zoom_start": 1.0, "zoom_end": 1.08, "ease": "ease_in_out"},
+                },
+                "overlays": [{
+                    "overlay_id": "personaje",
+                    "prompt": "character prompt",
+                    "remove_bg": True,
+                    "position": ["left", "bottom"],
+                    "scale": 0.6,
+                    "enter_at_sec": 0.4,
+                    "animation": "slide_in_left",
+                }],
+            },
+        }],
+    }
+    path = tmp_path / "guion.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    script = load_script(path)
+    scene = script.scenes[0]
+    assert scene.type == "layered_25d"
+    assert scene.camera["pan"]["mode"] == "slow_pan_right"
+    assert scene.camera["supersample_factor"] == 2.0
+    assert "comic style" in scene.layered_background["prompt"]
+    assert len(scene.layered_overlays) == 1
+    assert scene.layered_overlays[0]["remove_bg"] is True
+    assert scene.layered_overlays[0]["enter_at_sec"] == 0.4

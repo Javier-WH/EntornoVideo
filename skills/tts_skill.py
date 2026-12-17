@@ -55,8 +55,11 @@ class QwenTTSClient:
     ) -> TTSResult:
         output_path = Path(output_path)
         if output_path.exists() and not overwrite:
-            duration, sample_rate = self._probe(output_path)
-            return TTSResult(path=output_path, duration_sec=duration, sample_rate=sample_rate, voice=speaker)
+            try:
+                duration, sample_rate = self._probe(output_path)
+                return TTSResult(path=output_path, duration_sec=duration, sample_rate=sample_rate, voice=speaker)
+            except (OSError, RuntimeError, sf.SoundFileError):
+                pass
 
         payload = {
             "text": text,

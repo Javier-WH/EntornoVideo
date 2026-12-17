@@ -19,9 +19,11 @@ config/
   maps.yaml              # estilo, regiones y salida de mapas
 orchestrator/
   gpu_lock.py            # lock exclusivo interproceso de GPU
+  progress.py            # estado por escena para reanudar guiones largos
   script_loader.py       # parser JSON/YAML, escenas y marcas de Shorts
   run_pipeline.py        # orquestador secuencial completo
 skills/
+  audio_utils.py         # medición y normalización RMS/pico de narración
   maps_skill.py          # generación de mapas
   images_skill.py        # cliente síncrono de ComfyUI
   tts_skill.py           # cliente síncrono de Qwen3-TTS
@@ -324,6 +326,43 @@ Notas de interpretación:
 - `camera.pan` admite `slow_pan_right`, `slow_pan_left`, `slow_zoom_in` y `slow_zoom_out`, con `zoom_start`, `zoom_end` y easing `linear`, `ease_in`, `ease_out` o `ease_in_out`.
 - `camera.transition: "crossfade"` aplica transición visual con la duración de `transition_duration_sec`.
 
+## Movimiento de cámara suave
+
+El montaje usa transformaciones afines en coma flotante con remuestreo bicúbico. No recorta la imagen en coordenadas enteras por frame, evitando el temblor producido por redondeos de píxel y por cambios bruscos de tamaño de recorte. La trayectoria de paneo se calcula con el recorte más restrictivo de la escena para no chocar con los bordes a mitad del movimiento.
+
+Configuración en `config/pipeline.yaml`:
+
+```yaml
+video:
+  camera:
+    backend: auto             # auto usa OpenCV si está instalado; pil fuerza el fallback
+    render_scale: 1.25        # sobremuestreo; 1.0 máxima velocidad
+    resampling: bicubic       # bicubic, bilinear, nearest o lanczos
+    crop_margin: 0.04         # margen de seguridad dentro del área útil de recorte
+    pan_travel: 0.65          # fracción máxima del recorrido horizontal disponible
+    zoom_interpolation: exponential  # exponential o linear
+```
+
+`opencv-python-headless` está fijado en `requirements.txt` y acelera la transformación de cámara en una o dos órdenes de magnitud respecto al fallback de Pillow. Para documentales largos, `render_scale: 1.0` reduce el coste de CPU; valores entre `1.15` y `1.25` priorizan suavidad visual.
+
+## Normalización de narración y SFX
+
+La narración se normaliza de forma lineal sin compresión ni distorsión intencionada. Se conserva el WAV original en `assets/audio/` y se crea una copia normalizada en `assets/audio_normalized/` que es la que entra al montaje.
+
+```yaml
+audio:
+  narration:
+    enabled: true
+    target_rms_db: -20.0
+    peak_ceiling_db: -1.5
+    max_gain_db: 14.0
+    max_attenuation_db: 12.0
+    mono_decode_compensation_db: 3.0103
+  sfx_volume_scale: 0.8
+```
+
+`target_rms_db` da presencia a la voz; `peak_ceiling_db` limita el pico para evitar saturación. Si la ganancia necesaria haría superar ese techo, el pipeline usa una ganancia menor. `mono_decode_compensation_db` compensa la atenuación de aproximadamente 3 dB que ffmpeg aplica al convertir narración mono a la pista estéreo usada por moviepy. `sfx_volume_scale` mantiene los efectos en segundo plano respecto a la narración.
+
 ## Extracción automática de Shorts
 
 Hay dos mecanismos, combinables.
@@ -384,6 +423,20 @@ Los Shorts se generan **después** del video principal, con resolución por defe
 
 La estrategia vertical por defecto es `smart_center_crop`, implementada como recorte de cobertura centrado con soporte de `focus` por escena. `smart_center_pan` además aplica un paneo horizontal suave cuando la escena no define ya `camera.pan`. Alternativas en `config/pipeline.yaml`: `center_crop`, `cover`, `contain` y `blur_pad`.
 
+## Guiones largos y reanudación
+
+El orquestador escribe `assets/manifests/generation_state.json` y lo actualiza tras cada fase de cada escena: mapa, imagen, audio, audio normalizado y SFX. Sirve para saber qué escena estaba en curso, cuál falló y qué archivos ya son reutilizables en guiones con decenas de escenas.
+
+Al relanzar el mismo guion:
+
+- Los mapas, imágenes y WAV válidos ya existentes se reutilizan.
+- Los archivos corruptos o truncados se vuelven a generar aunque no uses `--force-*`.
+- ComfyUI solo se exige si realmente falta alguna imagen por generar.
+- Qwen3-TTS solo se exige si realmente falta algún audio por generar.
+- La ejecución sigue siendo estrictamente secuencial: todas las imágenes pendientes una a una, después todos los audios pendientes uno a uno, siempre dentro del lock exclusivo de GPU.
+
+El ensamblado de crossfade evita la composición anidada de clips; cada frame se calcula a partir de una o dos escenas como máximo. Esto evita la desaceleración progresiva que aparecía al acumular muchas escenas y es importante para documentales de 20 minutos o más. Aun así, el render sigue siendo un proceso de CPU intensivo; para maximizar velocidad usa `video.camera.render_scale: 1.0`.
+
 ## Salidas
 
 Para un guion dentro del repositorio con `slug: roma-senado`:
@@ -396,10 +449,12 @@ outputs/roma-senado/
     images/
     maps/
     audio/
+    audio_normalized/
     sfx/
     frames/
     frames_shorts/
     manifests/
+      generation_state.json
 outputs/shorts/
   roma-senado_senado-que-cambio-roma.mp4
 ```

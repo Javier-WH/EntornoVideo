@@ -45,6 +45,7 @@ def check_python_imports() -> list[tuple[bool, str]]:
         "yaml": "PyYAML",
         "soundfile": "soundfile",
         "PIL": "Pillow",
+        "cv2": "opencv-python-headless",
         "matplotlib": "matplotlib",
         "cartopy": "cartopy",
     }

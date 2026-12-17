@@ -35,3 +35,6 @@ Remove-Item Env:CURL_CA_BUNDLE -ErrorAction SilentlyContinue
 - Mantener el pipeline secuencial; no introducir threading/async para generación de imágenes o TTS.
 - No subir `outputs/`, `temp/`, modelos ni secretos.
 - Los índices de `shorts` en guiones son 1-based.
+- ffmpeg atenúa aproximadamente 3 dB al convertir WAV mono a la pista estéreo que usa moviepy; `audio.narration.mono_decode_compensation_db` compensa ese efecto.
+- Para comprobar nivel de audio de un MP4: `ffmpeg -i video.mp4 -af volumedetect -f null -`.
+- Para una verificación rápida de montaje sin servicios: `.\.venv\Scripts\python.exe -m orchestrator.run_pipeline scripts\sample_guion.json --assemble-only --skip-shorts`.

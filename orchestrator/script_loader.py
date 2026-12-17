@@ -42,6 +42,8 @@ class Scene:
     visual_style: dict[str, Any] = field(default_factory=dict)
     sfx_enabled: bool = True
     sfx: list[dict[str, Any]] = field(default_factory=list)
+    layered_background: dict[str, Any] | None = None
+    layered_overlays: list[dict[str, Any]] = field(default_factory=list)
     raw: dict[str, Any] = field(default_factory=dict)
 
 
@@ -279,6 +281,46 @@ def _normalize_sfx_events(data: dict[str, Any], defaults: dict[str, Any]) -> tup
     return enabled, events
 
 
+def _append_style_prompt(prompt: str, style_prompt: str) -> str:
+    prompt = str(prompt or "").strip()
+    style_prompt = str(style_prompt or "").strip()
+    if style_prompt and style_prompt.lower() not in prompt.lower():
+        prompt = (prompt + ", " if prompt else "") + style_prompt
+    return prompt
+
+
+def _normalize_layered_visual(visual_data: dict[str, Any], style_prompt: str, scene_id: str) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    background = copy.deepcopy(visual_data.get("background") or {})
+    if not isinstance(background, dict):
+        raise ScriptFormatError(f"El fondo layered_25d de {scene_id} debe ser un objeto")
+    background["prompt"] = _append_style_prompt(str(background.get("prompt") or ""), style_prompt)
+    if not background["prompt"] and not (background.get("image_path") or background.get("path")):
+        raise ScriptFormatError(f"El fondo layered_25d de {scene_id} necesita prompt o image_path")
+
+    raw_overlays = visual_data.get("overlays") or []
+    if isinstance(raw_overlays, dict):
+        raw_overlays = [raw_overlays]
+    if not isinstance(raw_overlays, list):
+        raise ScriptFormatError(f"Los overlays layered_25d de {scene_id} deben ser una lista")
+    overlays: list[dict[str, Any]] = []
+    for position, item in enumerate(raw_overlays, start=1):
+        if not isinstance(item, dict):
+            raise ScriptFormatError(f"Cada overlay layered_25d de {scene_id} debe ser un objeto")
+        overlay = copy.deepcopy(item)
+        overlay["overlay_id"] = str(overlay.get("overlay_id") or overlay.get("id") or f"overlay_{position:02d}")
+        overlay["prompt"] = _append_style_prompt(str(overlay.get("prompt") or ""), style_prompt)
+        if not overlay["prompt"] and not (overlay.get("image_path") or overlay.get("path")):
+            raise ScriptFormatError(f"El overlay {overlay['overlay_id']!r} de {scene_id} necesita prompt o image_path")
+        overlay["remove_bg"] = bool(overlay.get("remove_bg", False))
+        overlay["scale"] = float(overlay.get("scale", 0.65) or 0.65)
+        overlay["enter_at_sec"] = float(overlay.get("enter_at_sec", 0.0) or 0.0)
+        if overlay.get("exit_at_sec") is not None:
+            overlay["exit_at_sec"] = float(overlay.get("exit_at_sec"))
+        overlay["anim_duration_sec"] = float(overlay.get("anim_duration_sec", 0.55) or 0.55)
+        overlays.append(overlay)
+    return background, overlays
+
+
 def _normalize_scene(data: dict[str, Any], index: int, defaults: dict[str, Any]) -> Scene:
     if not isinstance(data, dict):
         raise ScriptFormatError(f"La escena {index} debe ser un objeto")
@@ -305,15 +347,23 @@ def _normalize_scene(data: dict[str, Any], index: int, defaults: dict[str, Any])
     if not type_value:
         type_value = "map" if data.get("map") or visual_data.get("map_config") else "image"
     scene_type = str(type_value).lower()
-    if scene_type not in {"image", "map"}:
+    if scene_type not in {"image", "map", "layered_25d"}:
         raise ScriptFormatError(f"Tipo de escena no soportado en {scene_id}: {scene_type}")
 
+    style_prompt = str(visual_style.get("style_prompt") or "").strip()
+    layered_background = None
+    layered_overlays: list[dict[str, Any]] = []
     visual_prompt = str(
         _first(data, ["visual_prompt", "prompt", "image_prompt"], visual_data.get("prompt", ""))
     ).strip()
-    style_prompt = str(visual_style.get("style_prompt") or "").strip()
-    if style_prompt and style_prompt.lower() not in visual_prompt.lower():
-        visual_prompt = (visual_prompt + ", " if visual_prompt else "") + style_prompt
+    if scene_type == "layered_25d":
+        layered_background, layered_overlays = _normalize_layered_visual(visual_data, style_prompt, scene_id)
+        visual_prompt = str(layered_background.get("prompt") or visual_prompt)
+        background_pan = layered_background.get("pan") if isinstance(layered_background.get("pan"), dict) else None
+        if background_pan and not camera.get("pan"):
+            camera["pan"] = copy.deepcopy(background_pan)
+    else:
+        visual_prompt = _append_style_prompt(visual_prompt, style_prompt)
     if scene_type == "image" and not visual_prompt:
         visual_prompt = (
             "Documentary cinematic realistic image, Spanish historical narration context: "
@@ -350,6 +400,8 @@ def _normalize_scene(data: dict[str, Any], index: int, defaults: dict[str, Any])
         visual_style=visual_style,
         sfx_enabled=sfx_enabled,
         sfx=sfx_events,
+        layered_background=layered_background,
+        layered_overlays=layered_overlays,
         raw=data,
     )
 
