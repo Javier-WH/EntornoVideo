@@ -467,6 +467,7 @@ def generate_audios(
     )
     outputs: dict[int, tuple[Path, float]] = {}
     voices = voices_config.get("voices") or {}
+    generated_any = False
     for scene in script.scenes:
         output = dirs["audio"] / f"{scene.index:02d}_{scene.id}.wav"
         voice = (scene.voice or tts_config.get("default_voice") or voices_config.get("default_voice") or "eric").lower()
@@ -504,6 +505,12 @@ def generate_audios(
         if progress:
             progress.mark_completed(scene.index, scene.id, "audio", result.path, reused=False, voice=voice, duration_sec=result.duration_sec)
         outputs[scene.index] = (result.path, result.duration_sec)
+        generated_any = True
+    if generated_any and tts_config.get("free_after_audio", True):
+        if client.free_memory():
+            LOGGER.info("Solicitada liberación del modelo Qwen3-TTS antes del ensamblaje")
+        else:
+            LOGGER.warning("Qwen3-TTS no confirmó la liberación de memoria antes del ensamblaje")
     return outputs
 
 

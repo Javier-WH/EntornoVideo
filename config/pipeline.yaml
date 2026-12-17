@@ -35,6 +35,7 @@ tts:
   endpoint: http://127.0.0.1:8880
   synthesize_path: /synthesize
   timeout_sec: 600
+  free_after_audio: true
   default_voice: eric
   default_language: spanish
   audio_format: wav

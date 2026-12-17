@@ -90,6 +90,19 @@ def voices() -> dict[str, Any]:
     }
 
 
+@app.post("/free")
+def free() -> dict[str, Any]:
+    global _model
+    with _generation_lock:
+        with _load_lock:
+            loaded = _model is not None
+            _model = None
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+                torch.cuda.ipc_collect()
+    return {"ok": True, "was_loaded": loaded, "model_loaded": _model is not None}
+
+
 @app.post("/synthesize")
 def synthesize(request: SynthesizeRequest) -> Response:
     started = time.monotonic()

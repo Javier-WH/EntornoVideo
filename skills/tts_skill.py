@@ -43,6 +43,13 @@ class QwenTTSClient:
         response.raise_for_status()
         return response.json()
 
+    def free_memory(self) -> bool:
+        try:
+            response = requests.post(self.endpoint + "/free", timeout=15)
+            return bool(response.ok)
+        except requests.RequestException:
+            return False
+
     def synthesize(
         self,
         *,
